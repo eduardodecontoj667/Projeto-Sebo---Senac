@@ -52,6 +52,39 @@
 
         <details>
             <summary>Alteração</summary>
+            <form id="form-buscar-livro" class="formulario">
+                <label for="titulo-alteracao">Título do livro</label>
+                <input type="text" id="titulo-alteracao" name="titulo" required>
+                <button type="button" id="botao-buscar-livro">Buscar livro</button>
+            </form>
+
+            <form id="form-editar-livro" class="formulario" aria-live="polite" hidden>
+                <label for="titulo-edicao">Título</label>
+                <input type="text" id="titulo-edicao" name="titulo" required>
+
+                <label for="autores-edicao">Autor(es) <small>(separe por vírgula)</small></label>
+                <input type="text" id="autores-edicao" name="autores" required>
+
+                <label for="preco-edicao">Preço (R$)</label>
+                <input type="number" id="preco-edicao" name="preco" min="0" step="0.01" required>
+
+                <label for="estado-edicao">Estado de conservação</label>
+                <select id="estado-edicao" name="estado" required>
+                    <option value="">Selecione</option>
+                    <option value="Novo">Novo</option>
+                    <option value="Ótimo">Ótimo</option>
+                    <option value="Bom">Bom</option>
+                    <option value="Regular">Regular</option>
+                </select>
+
+                <label for="imagem-edicao">URL da imagem da capa</label>
+                <input type="url" id="imagem-edicao" name="imagemUrl" placeholder="https://...">
+
+                <label for="descricao-edicao">Descrição</label>
+                <textarea id="descricao-edicao" name="descricao" rows="4"></textarea>
+
+                <button type="button" id="botao-salvar-alteracao">Salvar alterações</button>
+            </form>
         </details>
 
         <details>
