@@ -39,13 +39,17 @@ async function requisitarApi(url, opcoes) {
     return dados;
 }
 
+function autoresDoCampo(valor) {
+    return valor
+        .split(",")
+        .map(nome => nome.trim())
+        .filter(nome => nome !== "");
+}
+
 function dadosDoCadastro() {
     return {
         titulo: document.getElementById("titulo").value.trim(),
-        autores: document.getElementById("autores").value
-            .split(",")
-            .map(nome => nome.trim())
-            .filter(nome => nome !== ""),
+        autores: autoresDoCampo(document.getElementById("autores").value),
         preco: Number(document.getElementById("preco").value),
         estado: document.getElementById("estado").value,
         imagemUrl: document.getElementById("imagemUrl").value.trim(),

@@ -1,12 +1,12 @@
+require("dotenv").config();
+
 const express = require("express");
 const { Pool } = require("pg");
 
-if (!process.env.DATABASE_URL) {
-    throw new Error("Defina a variável de ambiente DATABASE_URL para conectar ao PostgreSQL.");
-}
-
 const app = express();
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = process.env.DATABASE_URL
+    ? new Pool({ connectionString: process.env.DATABASE_URL })
+    : new Pool();
 const estadosValidos = ["Novo", "Ótimo", "Bom", "Regular"];
 const porta = Number(process.env.PORT) || 3000;
 
@@ -54,6 +54,52 @@ function responderErroBanco(res, erro) {
     return res.status(500).json({ erro: "Erro interno ao acessar o banco de dados." });
 }
 
+async function sincronizarAutores(client, idLivro, autores) {
+    await client.query("DELETE FROM livro_autor WHERE id_livro = $1", [idLivro]);
+
+    for (const nomeAutor of autores) {
+        let resultado = await client.query(
+            "SELECT id_autor FROM autor WHERE nome_autor = $1",
+            [nomeAutor]
+        );
+
+        let idAutor;
+        if (resultado.rowCount === 0) {
+            resultado = await client.query(
+                "INSERT INTO autor (nome_autor) VALUES ($1) RETURNING id_autor",
+                [nomeAutor]
+            );
+            idAutor = resultado.rows[0].id_autor;
+        } else {
+            idAutor = resultado.rows[0].id_autor;
+        }
+
+        await client.query(
+            "INSERT INTO livro_autor (id_livro, id_autor) VALUES ($1, $2)",
+            [idLivro, idAutor]
+        );
+    }
+}
+
+function consultaLivrosComAutores() {
+    return `
+        SELECT l.id_livro AS id,
+               l.nome_livro AS titulo,
+               COALESCE(
+                   array_agg(a.nome_autor ORDER BY a.nome_autor)
+                   FILTER (WHERE a.id_autor IS NOT NULL),
+                   ARRAY[]::TEXT[]
+               ) AS autores,
+               l.preco::float8 AS preco,
+               l.estado,
+               regexp_replace(COALESCE(l.imagem_url, ''), '[\\r\\n[:space:]]+', '', 'g') AS "imagemUrl",
+               COALESCE(l.descricao, '') AS descricao
+        FROM livro l
+        LEFT JOIN livro_autor la ON la.id_livro = l.id_livro
+        LEFT JOIN autor a ON a.id_autor = la.id_autor
+    `;
+}
+
 function validarContato(dados) {
     if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
         return { erro: "Envie os dados do contato em formato JSON." };
@@ -91,10 +137,8 @@ app.get("/api/livros", async function (req, res) {
             }
 
             const resultado = await pool.query(
-                `SELECT id, titulo, autores, preco::float8 AS preco, estado,
-                        imagem_url AS "imagemUrl", descricao
-                 FROM livros
-                 WHERE titulo = $1`,
+                consultaLivrosComAutores() +
+                " WHERE l.nome_livro = $1 GROUP BY l.id_livro",
                 [req.query.titulo.trim()]
             );
 
@@ -105,10 +149,8 @@ app.get("/api/livros", async function (req, res) {
         }
 
         const resultado = await pool.query(
-            `SELECT id, titulo, autores, preco::float8 AS preco, estado,
-                    imagem_url AS "imagemUrl", descricao
-             FROM livros
-             ORDER BY id`
+            consultaLivrosComAutores() +
+            " GROUP BY l.id_livro ORDER BY l.id_livro"
         );
         return res.json(resultado.rows);
     } catch (erro) {
@@ -123,17 +165,31 @@ app.post("/api/livros", async function (req, res) {
     }
 
     const livro = validacao.livro;
+    const client = await pool.connect();
     try {
-        const resultado = await pool.query(
-            `INSERT INTO livros (titulo, autores, preco, estado, imagem_url, descricao)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING id, titulo, autores, preco::float8 AS preco, estado,
-                       imagem_url AS "imagemUrl", descricao`,
-            [livro.titulo, livro.autores, livro.preco, livro.estado, livro.imagemUrl, livro.descricao]
+        await client.query("BEGIN");
+        const resultado = await client.query(
+            `INSERT INTO livro (nome_livro, preco, estado, imagem_url, descricao)
+             VALUES ($1, $2, $3, $4, $5)
+             RETURNING id_livro AS id`,
+            [livro.titulo, livro.preco, livro.estado, livro.imagemUrl, livro.descricao]
         );
-        return res.status(201).json(resultado.rows[0]);
+        await sincronizarAutores(client, resultado.rows[0].id, livro.autores);
+        await client.query("COMMIT");
+        return res.status(201).json({
+            id: resultado.rows[0].id,
+            titulo: livro.titulo,
+            autores: livro.autores,
+            preco: livro.preco,
+            estado: livro.estado,
+            imagemUrl: livro.imagemUrl,
+            descricao: livro.descricao
+        });
     } catch (erro) {
+        await client.query("ROLLBACK");
         return responderErroBanco(res, erro);
+    } finally {
+        client.release();
     }
 });
 
@@ -148,17 +204,17 @@ app.put("/api/livros/:id", async function (req, res) {
     }
 
     const livro = validacao.livro;
+    const client = await pool.connect();
     try {
-        const resultado = await pool.query(
-            `UPDATE livros
-             SET titulo = $1, autores = $2, preco = $3, estado = $4,
-                 imagem_url = $5, descricao = $6
-             WHERE id = $7
-             RETURNING id, titulo, autores, preco::float8 AS preco, estado,
-                       imagem_url AS "imagemUrl", descricao`,
+        await client.query("BEGIN");
+        const resultado = await client.query(
+            `UPDATE livro
+             SET nome_livro = $1, preco = $2, estado = $3,
+                 imagem_url = $4, descricao = $5
+             WHERE id_livro = $6
+             RETURNING id_livro AS id`,
             [
                 livro.titulo,
-                livro.autores,
                 livro.preco,
                 livro.estado,
                 livro.imagemUrl,
@@ -168,11 +224,25 @@ app.put("/api/livros/:id", async function (req, res) {
         );
 
         if (resultado.rowCount === 0) {
+            await client.query("ROLLBACK");
             return res.status(404).json({ erro: "Livro não encontrado." });
         }
-        return res.json(resultado.rows[0]);
+        await sincronizarAutores(client, resultado.rows[0].id, livro.autores);
+        await client.query("COMMIT");
+        return res.json({
+            id: resultado.rows[0].id,
+            titulo: livro.titulo,
+            autores: livro.autores,
+            preco: livro.preco,
+            estado: livro.estado,
+            imagemUrl: livro.imagemUrl,
+            descricao: livro.descricao
+        });
     } catch (erro) {
+        await client.query("ROLLBACK");
         return responderErroBanco(res, erro);
+    } finally {
+        client.release();
     }
 });
 
@@ -181,17 +251,32 @@ app.delete("/api/livros", async function (req, res) {
         return res.status(400).json({ erro: "Informe o título do livro para excluir." });
     }
 
+    const client = await pool.connect();
     try {
-        const resultado = await pool.query(
-            "DELETE FROM livros WHERE titulo = $1 RETURNING id",
+        await client.query("BEGIN");
+        const resultado = await client.query(
+            "SELECT id_livro FROM livro WHERE nome_livro = $1",
             [req.query.titulo.trim()]
         );
         if (resultado.rowCount === 0) {
+            await client.query("ROLLBACK");
             return res.status(404).json({ erro: "Livro não encontrado." });
         }
+        await client.query(
+            "DELETE FROM livro_autor WHERE id_livro = $1",
+            [resultado.rows[0].id_livro]
+        );
+        await client.query(
+            "DELETE FROM livro WHERE id_livro = $1",
+            [resultado.rows[0].id_livro]
+        );
+        await client.query("COMMIT");
         return res.status(204).send();
     } catch (erro) {
+        await client.query("ROLLBACK");
         return responderErroBanco(res, erro);
+    } finally {
+        client.release();
     }
 });
 
@@ -204,9 +289,9 @@ app.post("/api/contatos", async function (req, res) {
     const contato = validacao.contato;
     try {
         const resultado = await pool.query(
-            `INSERT INTO contatos (nome, email, telefone, mensagem)
+            `INSERT INTO contato_user (nome_user, email, telefone, mensagem)
              VALUES ($1, $2, $3, $4)
-             RETURNING id, criado_em AS "criadoEm"`,
+             RETURNING id_msg AS id`,
             [contato.nome, contato.email, contato.telefone, contato.mensagem]
         );
         return res.status(201).json(resultado.rows[0]);
@@ -222,28 +307,6 @@ app.use("/api", function (req, res) {
 app.use(express.static(__dirname));
 
 async function iniciarServidor() {
-    await pool.query(`
-        CREATE TABLE IF NOT EXISTS livros (
-            id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-            titulo VARCHAR(255) NOT NULL UNIQUE,
-            autores TEXT[] NOT NULL,
-            preco NUMERIC(10, 2) NOT NULL CHECK (preco >= 0),
-            estado VARCHAR(20) NOT NULL CHECK (estado IN ('Novo', 'Ótimo', 'Bom', 'Regular')),
-            imagem_url TEXT NOT NULL DEFAULT '',
-            descricao TEXT NOT NULL DEFAULT ''
-        )
-    `);
-    await pool.query(`
-        CREATE TABLE IF NOT EXISTS contatos (
-            id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-            nome VARCHAR(120) NOT NULL,
-            email VARCHAR(254) NOT NULL,
-            telefone VARCHAR(30) NOT NULL,
-            mensagem VARCHAR(5000) NOT NULL,
-            criado_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-    `);
-
     app.listen(porta, function () {
         console.log("Servidor e API disponíveis em http://localhost:" + porta);
     });

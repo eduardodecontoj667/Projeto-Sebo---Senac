@@ -5,7 +5,7 @@ form.addEventListener("submit", async function (evento) {
     evento.preventDefault();
 
     const contato = {
-        nome: document.getElementById("titulo").value.trim(),
+        nome: document.getElementById("nome").value.trim(),
         email: document.getElementById("email").value.trim(),
         telefone: document.getElementById("telefone").value.trim(),
         mensagem: document.getElementById("mensagem").value.trim()
