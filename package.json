@@ -1,0 +1,25 @@
+{
+  "name": "trabalho3",
+  "version": "1.0.0",
+  "description": "",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardodecontoj667/Projeto-Sebo---Senac.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/eduardodecontoj667/Projeto-Sebo---Senac/issues"
+  },
+  "homepage": "https://github.com/eduardodecontoj667/Projeto-Sebo---Senac#readme",
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.13.1"
+  }
+}

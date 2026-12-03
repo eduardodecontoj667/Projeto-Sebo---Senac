@@ -25,9 +25,12 @@ body {
     margin-left: 20px;
 }
 
-.topo nav a.ativo,
 .topo nav a:hover {
     text-decoration: underline;
+}
+
+.topo nav a.ativo {
+    font-weight: bold;
 }
 
 .conteudo {

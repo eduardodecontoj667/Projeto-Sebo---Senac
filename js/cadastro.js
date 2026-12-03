@@ -53,6 +53,7 @@ function dadosDoCadastro() {
     };
 }
 
+
 function dadosDaEdicao() {
     return {
         titulo: formEdicao.elements.titulo.value.trim(),
