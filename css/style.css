@@ -145,6 +145,10 @@ body {
     gap: 6px;
 }
 
+.formulario[hidden] {
+    display: none;
+}
+
 .formulario label {
     margin-top: 10px;
     font-weight: bold;
